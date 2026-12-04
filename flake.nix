@@ -34,6 +34,28 @@
 
       in
       {
+        packages = {
+          default = pkgs.stdenv.mkDerivation {
+            pname = "ap-client-tester";
+            version = "1";
+            src = ./.;
+            nativeBuildInputs = with pkgs; [ makeWrapper ];
+            dontBuild = true;
+            dontWrapGApps = true;
+            installPhase = ''
+              mkdir -p $out/share/ap-client-tester
+              cp -r . $out/share/ap-client-tester
+            '';
+            postFixup = ''
+              makeWrapper ${pythonEnv}/bin/python $out/bin/ap-client-tester \
+                --add-flags $out/share/ap-client-tester/ap_test_server.py \
+                "''${gappsWrapperArgs[@]}"
+            '';
+            meta = {
+              mainProgram = "ap-client-tester";
+            };
+          };
+        };
         devShells = {
           default = pkgs.mkShell {
             packages = with pkgs; [
