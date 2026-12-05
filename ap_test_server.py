@@ -146,10 +146,10 @@ class Expander:
       return dnf_any(self.atom(n, 1) for n in r["item_names"])
 
     if t == "HasAllCounts":
-      return dnf_all(self.atom(n, c) for n, c in r["item_counts"].items())
+      return dnf_all(self.atom(n, c) for n, c in r["item_counts"])
 
     if t == "HasAnyCount":
-      return dnf_any(self.atom(n, c) for n, c in r["item_counts"].items())
+      return dnf_any(self.atom(n, c) for n, c in r["item_counts"])
 
     if t == "And":
       return dnf_all(self.rule(c) for c in r["children"])
@@ -249,7 +249,11 @@ def build_tests(loc_terms, done_by_term):
   for t, locs in by_term.items():
     locs = sorted(locs)
     already = done_by_term.get(t, set())
-    tests[t] = {"items": dict(t), "locations": locs, "done": [l for l in locs if l in already]}
+    tests[t] = {
+      "items": dict(t),
+      "locations": locs,
+      "done": [l for l in locs if l in already],
+    }
 
   finished = [tests[k] for k in sorted(tests) if is_complete(tests[k])]
   open_terms = [k for k in tests if not is_complete(tests[k])]
@@ -374,7 +378,13 @@ async def _handshake(ws, slot, password, game):
       break
 
 
-  return {"room_info": room_info, "connected": connected, "game": game, "data_package": package, "received_items": received}
+  return {
+    "room_info": room_info,
+    "connected": connected,
+    "game": game,
+    "data_package": package,
+    "received_items": received,
+  }
 
 
 def cmd_init(args):
@@ -400,7 +410,15 @@ def cmd_init(args):
   import app # same rule extraction as the tracker
 
   cfg = app.load_config()
-  result = app.Api(cfg).build({"game": game, "playerName": args.slot, "yamlPath": args.yaml, "force": True, "slotData": slot_data})
+  result = app.Api(cfg).build(
+    {
+      "game": game,
+      "playerName": args.slot,
+      "yamlPath": args.yaml,
+      "force": True,
+      "slotData": slot_data,
+    }
+  )
   if "error" in result:
     raise SystemExit(result["error"])
 
@@ -504,7 +522,17 @@ class State:
 
   # -- protocol --
   def network_items(self, counter):
-    return [{"item": self.item_ids[n], "location": -1, "player": self.slot_number, "flags": 1, "class": "NetworkItem"} for n, c in sorted(counter.items()) for _ in range(c)]
+    return [
+      {
+        "item": self.item_ids[n],
+        "location": -1,
+        "player": self.slot_number,
+        "flags": 1,
+        "class": "NetworkItem",
+      }
+      for n, c in sorted(counter.items())
+      for _ in range(c)
+    ]
 
   async def send(self, ws, packets):
     await ws.send(json.dumps(packets))
@@ -552,7 +580,10 @@ class State:
       self.connected.set()
       print(f"client connected as {pkt['name']}")
     elif cmd == "GetDataPackage":
-      await self.send(ws, [{"cmd": "DataPackage", "data": {"games": self.data["data_package"]}}])
+      await self.send(
+        ws,
+        [{"cmd": "DataPackage", "data": {"games": self.data["data_package"]}}],
+      )
     elif cmd == "Sync":
       await self.send_items_from_zero(ws)
     elif cmd == "LocationChecks":
@@ -588,14 +619,22 @@ class State:
           print(f"  ok: '{name}' checked with exactly its requirement [{fmt_items(have)}]")
 
       elif any(all(have.get(n, 0) >= c for n, c in t.items()) for t in terms):
-        print(f"  ignored: '{name}' checked with more items than one of its requirements, can't tell which one it used")
+        covered = [t for t in terms if all(have.get(n, 0) >= c for n, c in t.items())]
+        if not all(name in self.by_items[term_key(t)]["done"] for t in covered): # stay quiet when every requirement it could have used is already completed
+          print(f"  ignored: '{name}' checked with more items than one of its requirements, can't tell which one it used")
+
       else:
         if any(t_subset(term_key(have), term_key(t)) for t in terms):
           reason = "checked with fewer items than every requirement, so the requirements are too strict"
         else:
           reason = "checked with items that match none of the requirements, so they are wrong"
 
-        entry = {"location": name, "items": have, "requirements": terms, "reason": reason}
+        entry = {
+          "location": name,
+          "items": have,
+          "requirements": terms,
+          "reason": reason,
+        }
         if entry not in self.data["incorrect"]:
           self.data["incorrect"].append(entry)
           self.save()
@@ -639,7 +678,10 @@ class State:
           ws,
           [
             {"cmd": "ReceivedItems", "index": 0, "items": []},
-            {"cmd": "PrintJSON", "data": [{"text": f"[ap-test-server] {msg}"}]},
+            {
+              "cmd": "PrintJSON",
+              "data": [{"text": f"[ap-test-server] {msg}"}],
+            },
           ],
         )
 
@@ -673,7 +715,16 @@ class State:
             index = self.sent
             self.current += delta # before sending: checks the client makes right away must be judged with these items
             self.sent += sum(delta.values())
-            await self.send(self.ws, [{"cmd": "ReceivedItems", "index": index, "items": self.network_items(delta)}])
+            await self.send(
+              self.ws,
+              [
+                {
+                  "cmd": "ReceivedItems",
+                  "index": index,
+                  "items": self.network_items(delta),
+                }
+              ],
+            )
 
           break
 
@@ -734,10 +785,26 @@ def main():
   i.add_argument("--slot", required=True)
   i.add_argument("--host", default="ap.localhost:80")
   i.add_argument("--password", default="")
-  i.add_argument("--game", default="", help="only needed if the server doesn't support the IgnoreGame tag")
-  i.add_argument("--yaml", default=None, help="player yaml, otherwise looked up in the players dir like the tracker does")
-  i.add_argument("--old-data", default=None, help="existing data file: rebuild the requirements but keep completed, unchanged ones completed")
-  i.add_argument("--out", default=None, help="default: the --old-data file if given, else ./data.json")
+  i.add_argument(
+    "--game",
+    default="",
+    help="only needed if the server doesn't support the IgnoreGame tag",
+  )
+  i.add_argument(
+    "--yaml",
+    default=None,
+    help="player yaml, otherwise looked up in the players dir like the tracker does",
+  )
+  i.add_argument(
+    "--old-data",
+    default=None,
+    help="existing data file: rebuild the requirements but keep completed, unchanged ones completed",
+  )
+  i.add_argument(
+    "--out",
+    default=None,
+    help="default: the --old-data file if given, else ./data.json",
+  )
   i.add_argument("--force", action="store_true")
   s = sub.add_parser("start", help="serve the test server and run the tests")
   s.add_argument("data")
